@@ -8,7 +8,7 @@ from tempfile import TemporaryFile
 
 RESOURCES = Path(__file__).resolve().parent
 APP_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else RESOURCES
-VERSION = "4.0.6"
+VERSION = "4.0.7"
 
 
 def has_portable_marker():

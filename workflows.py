@@ -48,6 +48,31 @@ class Connections:
                 if attempt == 2:
                     raise
 
+    def pair_qr(self, service_name, password, cancelled, on_status=None):
+        """Discover a phone scanning our QR code, pair, and connect over Wi-Fi."""
+        pair_target = self.adb.discover_pairing(service_name, cancelled)
+        if cancelled.is_set():
+            raise DeviceError("QR pairing cancelled.")
+        if on_status:
+            on_status("Pairing with phone…")
+        guid = self.adb.pair(pair_target, password)
+        if cancelled.is_set():
+            raise DeviceError("QR pairing cancelled.")
+        ip = pair_target.rpartition(":")[0]
+        if on_status:
+            on_status(f"Paired with {ip}. Looking for Wi-Fi port…")
+        for d in self.adb.scan():
+            if d.state == "device" and d.serial.startswith(f"{ip}:"):
+                return {"paired_only": False, "ip": ip, "connected": self.connect(d.serial)}
+        try:
+            connect_port = self.adb.discover(ip, cancelled, attempts=6, interval=1.0, guid=guid or "")
+        except DeviceError:
+            for d in self.adb.scan():
+                if d.state == "device" and d.serial.startswith(f"{ip}:"):
+                    return {"paired_only": False, "ip": ip, "connected": self.connect(d.serial)}
+            return {"paired_only": True, "ip": ip}
+        return {"paired_only": False, "ip": ip, "connected": self.connect(f"{ip}:{connect_port}")}
+
     def recover(self, record):
         hardware = record.get("hardware_serial")
         while not self.cancelled.is_set():

@@ -14,8 +14,8 @@ Scrcpy Deck brings USB and Wi-Fi connections, screen mirroring, camera capture, 
 
 <div align="center">
 
-[![Download installer](https://img.shields.io/badge/Download-Installer-ef6089?labelColor=242126&style=for-the-badge)](https://github.com/EXPOSUREEE/Scrcpy-GUI-by-EXPOSUREEE/releases/download/v4.0.6/ScrcpyDeck-4.0.6-windows-x64-setup.exe)
-[![Download portable](https://img.shields.io/badge/Download-Portable-ef6089?labelColor=242126&style=for-the-badge)](https://github.com/EXPOSUREEE/Scrcpy-GUI-by-EXPOSUREEE/releases/download/v4.0.6/Scrcpy-GUI-v4.0.6-Portable-win64.zip)
+[![Download installer](https://img.shields.io/badge/Download-Installer-ef6089?labelColor=242126&style=for-the-badge)](https://github.com/EXPOSUREEE/Scrcpy-GUI-by-EXPOSUREEE/releases/download/v4.0.7/ScrcpyDeck-4.0.7-windows-x64-setup.exe)
+[![Download portable](https://img.shields.io/badge/Download-Portable-ef6089?labelColor=242126&style=for-the-badge)](https://github.com/EXPOSUREEE/Scrcpy-GUI-by-EXPOSUREEE/releases/download/v4.0.7/Scrcpy-GUI-v4.0.7-Portable-win64.zip)
 
 [![Windows](https://img.shields.io/badge/Windows-Desktop-ef6089?labelColor=242126&style=for-the-badge)](#run-on-windows)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-ef6089?labelColor=242126&style=for-the-badge)](#run-on-windows)

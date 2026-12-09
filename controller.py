@@ -32,6 +32,7 @@ from config import DEFAULTS, SettingsStore, normalize
 from console import ConsoleModel, infer_fix_hint
 from library import address, endpoint, merge_devices
 from processes import ProcessRunner
+from qr import generate_pairing_credentials, pairing_payload, qr_data_uri
 from release_catalog import (
     DECK_REPO,
     SCRCPY_REPO,
@@ -199,6 +200,8 @@ class Deck(QObject):
     _scrcpyStatusChanged = Signal(str, str)
     _scrcpyPrepared = Signal(object)
     _catalogLoaded = Signal(object)
+    _qrStatusChanged = Signal(int, str)
+    _qrFinished = Signal(int, object, str)
 
     def __init__(self, profile=None, app_dir=APP_DIR):
         super().__init__()
@@ -251,6 +254,8 @@ class Deck(QObject):
         self._catalog_pending = set()
         self._catalog_inflight = False
         self._catalog_cancel = Event()
+        self._qr_cancel = Event()
+        self._qr_op_id = 0
 
         self._version_prefs = get_version_preferences(self._profile_dir)
         self._deck_releases = []
@@ -305,6 +310,10 @@ class Deck(QObject):
             scrcpyPinningPreference=self._version_prefs.get("scrcpy_pinning", "follow_latest"),
             scrcpyCompatibilitySummary=[],
             installedScrcpyVersions=[Path(p).name for p in get_installed_runtimes()],
+            qrImage="",
+            qrActive=False,
+            qrStatus="",
+            qrPairedIp="",
         )
         self._guides = json.loads((RESOURCES / "data/guides.json").read_text(encoding="utf-8"))
         self.runner = ProcessRunner(self.env, self.logs.log, self._processExited.emit)
@@ -321,6 +330,8 @@ class Deck(QObject):
         self._scrcpyStatusChanged.connect(self._on_scrcpy_status_changed, Qt.QueuedConnection)
         self._scrcpyPrepared.connect(self._on_scrcpy_prepared, Qt.QueuedConnection)
         self._catalogLoaded.connect(self._on_catalog_loaded, Qt.QueuedConnection)
+        self._qrStatusChanged.connect(self._on_qr_status_changed, Qt.QueuedConnection)
+        self._qrFinished.connect(self._on_qr_finished, Qt.QueuedConnection)
 
         self.timer = QTimer(self, interval=350, singleShot=True)
         self.timer.timeout.connect(self.save)
@@ -481,6 +492,90 @@ class Deck(QObject):
             self._change(status="Paired. Enter the connection port from Wireless debugging.")
             self.paired.emit()
         self._job("Pairing with phone…", lambda: self.adb.pair(target, code), done)
+
+    @Slot()
+    def startQrPairing(self):
+        self._qr_cancel.set()
+        self._qr_op_id += 1
+        op_id = self._qr_op_id
+        cancel = Event()
+        self._qr_cancel = cancel
+
+        service, password = generate_pairing_credentials()
+        image = qr_data_uri(pairing_payload(service, password))
+        self._change(
+            qrImage=image,
+            qrActive=True,
+            qrStatus="Scan this QR code in Wireless debugging → Pair device with QR code.",
+            qrPairedIp="",
+            error="",
+        )
+
+        def emit_status(text):
+            if self._closed:
+                return
+            try:
+                self._qrStatusChanged.emit(op_id, text)
+            except RuntimeError:
+                pass
+
+        def run():
+            try:
+                result = self.wireless.pair_qr(
+                    service,
+                    password,
+                    cancel,
+                    on_status=emit_status,
+                )
+                error = ""
+            except Exception as exc:
+                result = None
+                error = str(exc)
+            if self._closed:
+                return
+            try:
+                self._qrFinished.emit(op_id, result, error)
+            except RuntimeError:
+                pass
+
+        Thread(target=run, daemon=True).start()
+
+    @Slot()
+    def cancelQrPairing(self):
+        self._qr_op_id += 1
+        self._qr_cancel.set()
+        if self._state["qrActive"] or self._state["qrStatus"] or self._state["qrPairedIp"]:
+            self._change(qrActive=False, qrStatus="", qrPairedIp="")
+
+    @Slot(int, str)
+    def _on_qr_status_changed(self, op_id, text):
+        if self._closed or op_id != self._qr_op_id:
+            return
+        self._change(qrStatus=text)
+
+    @Slot(int, object, str)
+    def _on_qr_finished(self, op_id, result, error):
+        if self._closed or op_id != self._qr_op_id:
+            return
+        self._change(qrActive=False)
+        if error:
+            self._change(qrStatus=error)
+            if not self._qr_cancel.is_set():
+                self._error(error)
+            return
+        if result and result.get("paired_only"):
+            ip = result["ip"]
+            self.configure("ip", ip)
+            self._change(
+                qrPairedIp=ip,
+                qrStatus=f"Paired with {ip}. Enter the port shown under Wireless debugging to connect.",
+                status=f"Paired with {ip}. Enter the connection port.",
+            )
+            self.paired.emit()
+            return
+        self._change(qrPairedIp="", qrStatus="Paired and connected over Wi-Fi.")
+        self._connected(result["connected"])
+        self.paired.emit()
 
     @Slot()
     def detectPort(self):
@@ -1829,6 +1924,7 @@ class Deck(QObject):
         self._catalog_inflight = False
         self._catalog_pending.clear()
         self._catalog_cancel.set()
+        self._qr_cancel.set()
         self.stop.set()
         self._update_cancel.set()
         self._scrcpy_cancel.set()

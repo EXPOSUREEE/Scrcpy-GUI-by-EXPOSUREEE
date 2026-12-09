@@ -115,37 +115,47 @@ Sheet {
             Layout.fillHeight: true; Layout.preferredWidth: 480
             inset: page.cardInset; spacing: page.cardSpacing
             title: "Wireless connection"; glyph: "wifi"
+            Component.onDestruction: deck.cancelQrPairing()
             RowLayout {
                 Layout.fillWidth: true
                 Repeater {
-                    model: ["USB assisted", "Pair with code"]
+                    model: ["USB assisted", "Pair with code", "Pair with QR"]
                     DeckButton {
                         required property int index; required property string modelData
-                        Layout.fillWidth: true; text: modelData; selected: page.window.direct === (index === 1)
+                        Layout.fillWidth: true; text: modelData; selected: page.window.wirelessMode === index
                         compact: page.compact
-                        onClicked: page.window.direct = index === 1
+                        onClicked: {
+                            page.window.wirelessMode = index
+                            if (index === 2) {
+                                deck.startQrPairing()
+                            } else {
+                                deck.cancelQrPairing()
+                            }
+                        }
                     }
                 }
             }
             Type {
                 Layout.fillWidth: true; quiet: true
-                text: page.window.direct ? "Wireless debugging → Pair device with pairing code."
+                text: page.window.wirelessMode === 2 ? "Wireless debugging → Pair device with QR code."
+                    : page.window.wirelessMode === 1 ? "Wireless debugging → Pair device with pairing code."
                     : page.current && !page.wireless && deck.state.tcpSerial === deck.state.serial ? "Connect over Wi-Fi, then unplug the USB cable."
                     : "Use a USB connection to enable Wi-Fi mirroring on port 5555."
             }
             RowLayout {
+                visible: page.window.wirelessMode !== 2
                 Layout.fillWidth: true
                 Type { text: "Device IP address"; font.bold: true; font.pixelSize: 13 }
                 Field { Layout.fillWidth: true; Layout.minimumWidth: 110; Layout.preferredHeight: page.compact ? 33 : implicitHeight; text: deck.settings.ip; placeholderText: "192.168.1.15"; Accessible.name: "Device IP address"; onTextEdited: deck.configure("ip", text) }
-                DeckButton { visible: !page.window.direct; text: "Get IP"; compact: page.compact; enabled: !!page.current && !deck.state.busy; onClicked: deck.getIp() }
+                DeckButton { visible: page.window.wirelessMode === 0; text: "Get IP"; compact: page.compact; enabled: !!page.current && !deck.state.busy; onClicked: deck.getIp() }
             }
             RowLayout {
-                visible: !page.window.direct; Layout.fillWidth: true
+                visible: page.window.wirelessMode === 0; Layout.fillWidth: true
                 DeckButton { text: "Enable TCP/IP"; compact: page.compact; enabled: !!page.current && !deck.state.busy; onClicked: deck.enableTcp() }
                 DeckButton { text: "Connect Wi-Fi"; compact: page.compact; enabled: !deck.state.busy; onClicked: deck.connectWifi("5555", true) }
             }
             GridLayout {
-                visible: page.window.direct; Layout.fillWidth: true; columns: 3; rowSpacing: 3
+                visible: page.window.wirelessMode === 1; Layout.fillWidth: true; columns: 3; rowSpacing: 3
                 Type { text: "Pair port"; font.pixelSize: 13 }
                 Type { text: "Pairing code"; Layout.columnSpan: 2; font.pixelSize: 13 }
                 Field { Layout.fillWidth: true; Layout.preferredWidth: 80; Layout.preferredHeight: page.compact ? 33 : implicitHeight; placeholderText: "37283"; Accessible.name: "Pair port"; text: page.window.pairPort; onTextEdited: page.window.pairPort = text }
@@ -153,9 +163,63 @@ Sheet {
                 DeckButton { text: "Pair"; compact: page.compact; enabled: !deck.state.busy; onClicked: deck.pair(page.window.pairPort, page.window.pairCode) }
             }
             RowLayout {
-                visible: page.window.direct; Layout.fillWidth: true
+                visible: page.window.wirelessMode === 1; Layout.fillWidth: true
                 Type { text: "Connection port"; font.pixelSize: 13 }
                 Field { Layout.fillWidth: true; Layout.minimumWidth: 62; Layout.preferredHeight: page.compact ? 33 : implicitHeight; placeholderText: "42911"; Accessible.name: "Connection port"; text: deck.state.port; onTextEdited: deck.setPort(text) }
+                DeckButton { text: "Detect"; compact: page.compact; enabled: !deck.state.busy; onClicked: deck.detectPort() }
+                DeckButton { text: "Connect"; compact: page.compact; enabled: !deck.state.busy; onClicked: deck.connectWifi(deck.state.port) }
+            }
+            RowLayout {
+                visible: page.window.wirelessMode === 2
+                Layout.fillWidth: true
+                spacing: 14
+                Rectangle {
+                    readonly property int boxSize: page.compact ? 148 : 176
+                    implicitWidth: boxSize
+                    implicitHeight: boxSize
+                    radius: 10
+                    color: "#ffffff"
+                    border.color: Theme.controlLine
+                    border.width: 1
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        source: deck.state.qrImage
+                        smooth: false
+                        fillMode: Image.PreserveAspectFit
+                        Accessible.name: "Wireless debugging QR code"
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 8
+                    Type {
+                        Layout.fillWidth: true
+                        font.pixelSize: 13
+                        text: deck.state.qrStatus || "Generate a QR code to pair your phone."
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        DeckButton {
+                            text: deck.state.qrActive ? "New QR" : "Generate QR"
+                            compact: page.compact
+                            onClicked: deck.startQrPairing()
+                        }
+                        DeckButton {
+                            visible: deck.state.qrActive
+                            text: "Stop"
+                            compact: page.compact
+                            onClicked: deck.cancelQrPairing()
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                visible: page.window.wirelessMode === 2 && !!deck.state.qrPairedIp
+                Layout.fillWidth: true
+                Type { text: "Connection port"; font.pixelSize: 13 }
+                Field { Layout.fillWidth: true; Layout.minimumWidth: 62; Layout.preferredHeight: page.compact ? 33 : implicitHeight; placeholderText: "42911"; Accessible.name: "QR connection port"; text: deck.state.port; onTextEdited: deck.setPort(text) }
                 DeckButton { text: "Detect"; compact: page.compact; enabled: !deck.state.busy; onClicked: deck.detectPort() }
                 DeckButton { text: "Connect"; compact: page.compact; enabled: !deck.state.busy; onClicked: deck.connectWifi(deck.state.port) }
             }

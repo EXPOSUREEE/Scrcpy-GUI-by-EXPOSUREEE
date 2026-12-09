@@ -31,7 +31,7 @@ ApplicationWindow {
     readonly property bool shortWindow: workspaceHeight < 540
     readonly property bool compactConnections: page === 0 && workspaceHeight < 720
     readonly property bool connectionErrorInFooter: page === 0 && shortWindow && !!deck.state.error
-    property bool direct: false
+    property int wirelessMode: 0
     property string pairPort: ""
     property string pairCode: ""
     readonly property var names: ["Connections", "Saved devices", "Advance settings", "Console", "Help center"]

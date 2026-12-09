@@ -94,22 +94,41 @@ class AdbManager:
         output = self.run(["pair", target], input_text=code + "\n")
         if "successfully paired" not in output.lower():
             raise DeviceError(output or "Pairing failed. Request a fresh code on the phone.")
+        match = re.search(r"\[guid=([^\]]+)\]", output)
+        return match[1] if match else ""
 
-    def _services(self, cancelled):
-        for attempt in range(5):
+    def _services(self, cancelled, attempts=5, interval=1.5):
+        for attempt in range(attempts):
             if cancelled.is_set():
                 break
             yield self.run(["mdns", "services"]).splitlines()
-            if attempt < 4:
-                cancelled.wait(1.5)
+            if attempt < attempts - 1:
+                cancelled.wait(interval)
 
-    def discover(self, ip, cancelled):
-        for lines in self._services(cancelled):
+    def discover_pairing(self, service_name, cancelled, attempts=60):
+        """Wait for a phone to advertise _adb-tls-pairing._tcp after scanning our QR code."""
+        token = re.compile(r"(?:^|\s)" + re.escape(service_name) + r"(?:[-.\s]|$)")
+        for lines in self._services(cancelled, attempts=attempts, interval=1.0):
+            for line in lines:
+                if "_adb-tls-pairing._tcp" in line and token.search(line):
+                    match = re.search(r"\b(\d+\.\d+\.\d+\.\d+:\d+)\b", line)
+                    if match:
+                        return match[1]
+        if cancelled.is_set():
+            raise DeviceError("QR pairing cancelled.")
+        raise DeviceError("QR pairing timed out. Tap New QR and scan again.")
+
+    def discover(self, ip, cancelled, attempts=5, interval=1.5, guid=""):
+        for lines in self._services(cancelled, attempts=attempts, interval=interval):
             for line in lines:
                 if "_adb-tls-connect._tcp" in line:
                     match = re.search(r"\b" + re.escape(ip) + r":(\d+)\b", line)
                     if match:
                         return match[1]
+                    if guid and line.strip().startswith(guid):
+                        port_match = re.search(r"\b\d+\.\d+\.\d+\.\d+:(\d+)\b", line)
+                        if port_match:
+                            return port_match[1]
         raise DeviceError("No matching mDNS service. Enter the connect port from Wireless debugging.")
 
     def resolve_device_by_serial(self, hardware, cancelled):
